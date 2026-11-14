@@ -81,7 +81,7 @@ _Last updated: 2026-10-27_
   - Note: on a heavily loaded PC the full E2E suite can fail with "browser has been closed" / slow clicks; `npx playwright test --workers 1` passes (37/37). CI retries once.
 
 - 2026-10-27 Dictionary rebuilt with the last Turkish meanings: the nightly round finished ("left=0"), 148 more entries → **21,002 meanings from Claude** in the shards (2 left empty on purpose). The "Dictionary Turkish" workflow is now **manual only** (nightly schedule removed, Enes 2026-10-27): Actions → Dictionary Turkish → Run workflow after a dictionary update brings new words.
-- 2026-11-14 **One text a week** (Enes: seven a week is too much for now): lesezeit-data `daily.yml` runs on **Saturdays** only (03:30 UTC, usually ready around midday). Until then 26 annotated texts (21 Oct – 14 Nov, all daily runs green). If a Saturday run stops at a usage limit, run it by hand, or the text waits a week.
+- 2026-11-14 **One text a week** (Enes: seven a week is too much for now): lesezeit-data `daily.yml` runs on **Tuesdays** only (03:30 UTC, usually ready around midday; Saturday at first, moved the same day). Until then 26 annotated texts (21 Oct – 14 Nov, all daily runs green). If a Tuesday run stops at a usage limit, run it by hand, or the text waits a week.
 
 ## Next
 1. All milestones are done (M8 and M9 cancelled by Enes).
