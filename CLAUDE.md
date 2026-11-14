@@ -19,7 +19,7 @@ Private German reading + vocabulary PWA for Enes only. Never published to any st
 - `npm run lock:check` before every push (Windows npm drops Linux-only optional deps → CI `npm ci` fails); fix with `npm run lock:refresh`.
 - `npm run icons` — regenerate PWA icons from `public/icon.svg`.
 - `npm run test:unit` — node:test unit tests (dictionary importer + pipeline). Pipeline fixtures are synthetic HTML only.
-- `npm run pipeline -- --data <folder>` — run the daily pipeline locally. Use a temp folder (e.g. `%LOCALAPPDATA%\lz-dry`) with a copy of `sources.json`/`pipeline.json`; it refuses paths inside this repo. In production it runs from `lesezeit-data/.github/workflows/daily.yml` (03:30 UTC + manual "Run workflow").
+- `npm run pipeline -- --data <folder>` — run the daily pipeline locally. Use a temp folder (e.g. `%LOCALAPPDATA%\lz-dry`) with a copy of `sources.json`/`pipeline.json`; it refuses paths inside this repo. In production it runs from `lesezeit-data/.github/workflows/daily.yml` (Saturdays 03:30 UTC + manual "Run workflow").
 - `fs.rmSync` silently does nothing on this machine's "Masaüstü" paths (Node 24) — always use `fs.promises.rm`. That is why `prebuild` clears `dist/` itself.
 - `npm run dict:build` — rebuild `public/dict/` from Wiktionary (~3 min, downloads ~420 MB once to `%LOCALAPPDATA%\lesezeit-dict-cache`, never into OneDrive). Rebuild rarely: every rebuild adds ~14 MB to git history.
 - Node runs `.ts` scripts directly (type stripping): imports inside `scripts/` and `shared/` used by scripts need explicit `.ts` extensions; no enums/namespaces (`erasableSyntaxOnly`).
@@ -36,5 +36,6 @@ Private German reading + vocabulary PWA for Enes only. Never published to any st
 - 2026-10-27 (Enes): **milestone 8 cancelled** — no own sentence, no summary feedback, no "Neden böyle?". Gemini is not used anywhere; the key field was removed in M10 (Dexie v4 deletes a saved key). AI meanings for missing words → later.
 - 2026-10-27 (Enes): **milestone 9 cancelled** — no requested texts, no import, no context-review text. Next and last: M10 polish.
 - 2026-10-27 (Enes, M10): stats screen (`#/istatistik`, linked from Kelimeler); display settings (size, line height, serif/sans) only in Ayarlar; **no weekly row on Home; dark mode follows the system** (no theme setting).
+- 2026-11-14 (Enes): **one text a week**, not one a day: `daily.yml` runs on Saturdays only (cron `30 3 * * 6`); `pipeline.json` unchanged (still 1 annotated text per run, pool of 4).
 - Claude in CI: `claude -p` with `CLAUDE_CODE_OAUTH_TOKEN`; never `--bare`; never set `ANTHROPIC_API_KEY` (it would bill the API). Tests use `pipeline/testing/fake-claude.mjs`; `LESEZEIT_CLAUDE_CMD` (JSON array) swaps the binary, `LESEZEIT_FAKE_LIMIT_AFTER=N` forces a limit.
 - iOS: a home-screen PWA has storage separate from Safari → keys must be entered inside the installed app.
