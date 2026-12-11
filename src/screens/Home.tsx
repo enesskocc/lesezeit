@@ -19,19 +19,21 @@ const dayLabel = new Intl.DateTimeFormat('tr-TR', { weekday: 'long', day: 'numer
 const berlinDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' });
 
 
-function TextCard({ t, cached, states }: { t: IndexEntry; cached?: TextFile; states?: Map<string, WordState> }) {
+function TextCard({ t, cached, states, read }: { t: IndexEntry; cached?: TextFile; states?: Map<string, WordState>; read: boolean }) {
   const level = t.level ?? t.levelHeuristic;
   const cov = cached && states ? coverage(cached, states) : null;
   return (
     <Link
       to={`/oku/${t.date}/${t.id}`}
-      className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-xl border border-line bg-surface p-3.5 text-left"
+      className={`grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-xl border border-line bg-surface p-3.5 text-left ${read ? 'opacity-70' : ''}`}
+      data-read={read || undefined}
     >
       <span className="row-span-2 self-start rounded-md bg-accent-soft px-[7px] py-1 text-[13px] font-bold text-accent">{level}</span>
       <h3 className="font-read text-[17px] leading-snug font-semibold" lang="de">
         {t.title}
       </h3>
       <span className="flex flex-wrap gap-x-2.5 text-[12.5px] text-muted tabular-nums">
+        {read && <span className="font-semibold text-good">✓ Okundu</span>}
         <span lang="de">{t.sourceName}</span>
         {t.topic && <span>{TOPICS[t.topic]}</span>}
         <span>{t.wordCount} kelime</span>
@@ -48,6 +50,8 @@ export function Home({ token }: { token: string }) {
   const [level, setLevel] = useState<Level | 'all'>('all');
   const [topic, setTopic] = useState<Topic | 'all'>('all');
   const states = useWordStates();
+  // Texts finished with "Okumayı bitir" (Enes, 2026-12-09: a plain mark, no score).
+  const read = useLiveQuery(async () => new Set((await db.readingLog.orderBy('textId').uniqueKeys()) as string[]), []);
   const cache = useLiveQuery(async () => new Map((await db.textCache.toArray()).map((r) => [r.id, r.text] as const)), []);
 
   const load = useCallback(async () => {
@@ -137,14 +141,14 @@ export function Home({ token }: { token: string }) {
           <p className="text-muted">
             {annotated.length
               ? 'Bu filtrede metin yok.'
-              : 'Henüz hazır metin yok. Günün metni her sabah yaklaşık 05:30’da hazırlanır.'}
+              : 'Henüz hazır metin yok. Yeni metin her salı öğlene doğru gelir.'}
           </p>
         )}
         {days.map(([day, texts], i) => (
           <section key={day} className="flex flex-col gap-2.5">
             {i > 0 && <h2 className="label mt-3">{dayLabel.format(new Date(`${day}T12:00:00`))}</h2>}
             {texts.map((t) => (
-              <TextCard key={t.id} t={t} cached={cache?.get(t.id)} states={states} />
+              <TextCard key={t.id} t={t} cached={cache?.get(t.id)} states={states} read={read?.has(t.id) ?? false} />
             ))}
           </section>
         ))}

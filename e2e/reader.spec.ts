@@ -64,6 +64,12 @@ test('a wrong guess adds the word as a card with this sentence', async ({ page }
 });
 
 test('sentence sheet, article colours, questions with proof sentence, finishing', async ({ page }) => {
+  const card = page.getByRole('link', { name: /Ein erfundener Lesetext/ });
+  await page.getByRole('link', { name: 'Bugün', exact: true }).click();
+  await expect(card).toBeVisible();
+  await expect(card, 'not finished yet: no read mark').not.toContainText('Okundu');
+  await card.click();
+
   await page.getByRole('button', { name: 'Cümle 2: çeviri ve yapı' }).click();
   await expect(page.getByTestId('sentence-translation')).toHaveText('Ev eski.');
   await page.getByTestId('scrim').click({ position: { x: 20, y: 20 } }); // tap above the sheet
@@ -80,6 +86,12 @@ test('sentence sheet, article colours, questions with proof sentence, finishing'
 
   await page.getByRole('button', { name: 'Okumayı bitir' }).click();
   await expect(page.getByText(/Okuma kaydedildi · 1\/2 doğru/)).toBeVisible();
+
+  // Home marks the finished text (Enes, 2026-12-09: "✓ Okundu" only, no score).
+  await page.getByRole('link', { name: 'Bugün', exact: true }).click();
+  await expect(card).toContainText('✓ Okundu');
+  await expect(card).not.toContainText('1/2');
+  await expect(card).toHaveAttribute('data-read', 'true');
 });
 
 test('"rest as known" can be undone; an expression saved as a card colours its words', async ({ page }) => {
