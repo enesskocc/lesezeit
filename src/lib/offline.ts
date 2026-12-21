@@ -31,7 +31,7 @@ let inFlight: Promise<number> | null = null;
 
 /**
  * Downloads every annotated text of the list that is missing or outdated (re-annotated, or cached
- * before it had its offline dictionary), and drops old ones. Only one sync runs at a time: Home
+ * before it had its offline dictionary), and drops old ones and ones no longer in the index. Only one sync runs at a time: Home
  * can mount repeatedly while a download is still going. Failures are retried on the next visit.
  */
 export function syncTextCache(token: string, entries: IndexEntry[]): Promise<number> {
@@ -40,6 +40,10 @@ export function syncTextCache(token: string, entries: IndexEntry[]): Promise<num
     try {
       const cutoff = new Date(Date.now() - KEEP_DAYS * 86_400_000).toISOString().slice(0, 10);
       await db.textCache.where('date').below(cutoff).delete();
+      // Texts removed from lesezeit-data (Enes, 2026-12-21: specialist topics deleted) leave the
+      // cache too, or the offline list would still show them.
+      const listed = new Set(entries.map((e) => e.id));
+      await db.textCache.filter((r) => !listed.has(r.id)).delete();
       for (const e of entries) {
         if (!e.annotated || e.date < cutoff) continue;
         const cached = await db.textCache.get(e.id);

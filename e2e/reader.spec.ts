@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mockReaderApi, setupAndOpen, word } from './fixtures';
+import { API, mockReaderApi, readerIndex, setupAndOpen, TEXT_DATE, TEXT_ID, word } from './fixtures';
 
 // Milestone 5: the reader, with a synthetic annotated text (e2e/fixtures.ts).
 
@@ -110,4 +110,24 @@ test('read-aloud never gets stuck on "Durdur" when another sound interrupts it',
   await page.getByRole('dialog').getByRole('button', { name: '🔊 Dinle' }).click();
   await page.getByTestId('scrim').click({ position: { x: 20, y: 20 } });
   await expect(page.getByRole('button', { name: '▶ Sesli oku' })).toBeVisible();
+});
+
+test('a text deleted from lesezeit-data leaves the list and the offline cache; its old link says so', async ({ page }) => {
+  // Enes, 2026-12-21: specialist texts were deleted from the data repo. Later routes win in Playwright.
+  const repo = `${API}/repos/enesskocc/lesezeit-data`;
+  await page.route(`${repo}/contents/texts/index.json`, (route) => route.fulfill({ json: { ...readerIndex, texts: [] } }));
+  await page.route(`${repo}/contents/texts/${TEXT_DATE}/${TEXT_ID}.json`, (route) => route.fulfill({ status: 404, json: { message: 'Not Found' } }));
+  await page.getByRole('link', { name: 'Bugün', exact: true }).click();
+  await expect(page.getByText(/Henüz hazır metin yok/)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => new Promise<number>((resolve) => {
+    const r = indexedDB.open('lesezeit');
+    r.onsuccess = () => {
+      const req = r.result.transaction('textCache').objectStore('textCache').count();
+      req.onsuccess = () => { resolve(req.result); r.result.close(); };
+    };
+  }))).toBe(0);
+
+  // A card's "Metne git" link to the deleted text.
+  await page.goto(`./#/oku/${TEXT_DATE}/${TEXT_ID}`);
+  await expect(page.getByRole('alert')).toHaveText('Bu metin silinmiş; artık açılamıyor.');
 });

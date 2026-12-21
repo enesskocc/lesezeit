@@ -13,7 +13,15 @@ export async function loadIndex(token: string): Promise<TextIndex> {
 
 export async function loadText(token: string, date: string, id: string): Promise<TextFile> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^[a-f0-9]{6,40}$/.test(id)) throw new Error('Geçersiz metin adresi.');
-  const parsed = TextFileSchema.safeParse(await readDataJson(token, `texts/${date}/${id}.json`));
+  let raw: unknown;
+  try {
+    raw = await readDataJson(token, `texts/${date}/${id}.json`);
+  } catch (e) {
+    // A card can still link to a text that was deleted later (Enes, 2026-12-21).
+    if (e instanceof Error && 'status' in e && e.status === 404) throw new Error('Bu metin silinmiş; artık açılamıyor.');
+    throw e;
+  }
+  const parsed = TextFileSchema.safeParse(raw);
   if (!parsed.success) throw new Error('Metin dosyası beklenen biçimde değil.');
   return parsed.data;
 }
