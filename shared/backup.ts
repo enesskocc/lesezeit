@@ -32,6 +32,8 @@ export const ProgressBackupSchema = z.object({
   reviewLog: z.array(Row),
   readingLog: z.array(Row),
   prefs: Row.optional(),
+  // Series practice (2026-12-21): its own list, never read as known words (knownLemmas only reads `cards`).
+  seriesCards: z.array(Row).optional(),
 });
 export type ProgressBackup = z.infer<typeof ProgressBackupSchema>;
 

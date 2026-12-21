@@ -7,6 +7,7 @@ interface Backup {
   version: number;
   wordStatus: { key: string; state: string }[];
   cards: { id: string }[];
+  seriesCards?: { id: string; episodeId: string }[];
   prefs?: Record<string, unknown>;
 }
 
@@ -38,6 +39,26 @@ async function markKnown(page: Page, s: number, i: number) {
   await word(page, s, i).click();
   await page.getByRole('button', { name: 'Biliyorum', exact: true }).click();
   await expect(word(page, s, i)).not.toHaveClass(/new/);
+}
+
+/** Writes rows into the series table (when given) and returns its rows. */
+async function seriesRows(page: Page, add: Record<string, unknown>[] = []): Promise<{ id: string }[]> {
+  return page.evaluate(async (rows) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open('lesezeit');
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const out = await new Promise<{ id: string }[]>((resolve, reject) => {
+      const tx = db.transaction('seriesCards', 'readwrite');
+      for (const row of rows) tx.objectStore('seriesCards').put(row);
+      const q = tx.objectStore('seriesCards').getAll();
+      q.onsuccess = () => resolve(q.result);
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return out;
+  }, add);
 }
 
 const backupSection = (page: Page) => page.getByRole('region', { name: 'Yedek' });
@@ -112,11 +133,13 @@ test('ACCEPTANCE: after deleting the app, "Yedekten geri yükle" brings cards an
   await page.getByRole('button', { name: '+ Kartlara ekle' }).click();
   await expect(page.getByRole('button', { name: 'Kartlarda' })).toBeDisabled();
   await page.getByTestId('scrim').click({ position: { x: 20, y: 20 } });
+  await seriesRows(page, [{ id: 'test-s01e01/probe', episodeId: 'test-s01e01', due: 1, updatedAt: new Date().toISOString() }]);
   await page.getByRole('link', { name: 'Ayarlar' }).click();
   await backupSection(page).getByRole('button', { name: 'Şimdi yedekle' }).click();
   await expect(backupSection(page).getByRole('status')).toHaveText('Yedeklendi.');
   const saved = gh.read('backup/progress.json')!;
-  expect(saved.cards.map((c) => c.id)).toEqual(['w:haus']);
+  expect(saved.cards.map((c) => c.id), 'series progress is never a Kelimeler card').toEqual(['w:haus']);
+  expect(saved.seriesCards?.map((c) => c.id)).toEqual(['test-s01e01/probe']);
 
   // "Delete the app": the whole local database goes, the key has to be entered again.
   await page.evaluate(
@@ -146,5 +169,6 @@ test('ACCEPTANCE: after deleting the app, "Yedekten geri yükle" brings cards an
   await expect(word(page, 0, 2)).not.toHaveClass(/new/); // morgen: known again
   await expect(word(page, 1, 1)).toHaveClass(/learning/); // Haus: a card again
   await expect(word(page, 1, 3)).toHaveClass(/new/); // alt: never marked
+  expect((await seriesRows(page)).map((r) => r.id), 'series progress comes back, in its own table').toEqual(['test-s01e01/probe']);
   expect(gh.backups(), 'restoring is not a change that needs a new backup').toBe(1);
 });

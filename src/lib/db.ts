@@ -95,6 +95,25 @@ export interface ReadingLogRow {
   words?: number; // text length (milestone 10); older rows: taken from the cached text
 }
 
+/**
+ * Series practice (Enes, 2026-12-21): one row per series item that was answered at least once.
+ * Own table, never mixed with `cards` — the Kelimeler screens, stats and the pipeline never read it.
+ */
+export interface SeriesCardRow {
+  id: string; // "<episodeId>/<itemId>"
+  episodeId: string;
+  fsrs: FsrsCard;
+  due: number; // = fsrs.due as epoch ms
+  updatedAt: string; // ISO; the backup catches up on rows changed since the last one
+}
+
+/** A downloaded series episode list or episode, for offline use. */
+export interface SeriesCacheRow {
+  id: string; // "index" for the episode list, otherwise the episode id
+  updated: string;
+  data: unknown; // SeriesIndex or EpisodeFile, checked again when read
+}
+
 /** Downloaded texts for offline reading (spec: textCache). */
 export interface TextCacheRow {
   id: string;
@@ -112,6 +131,8 @@ class LesezeitDB extends Dexie {
   readingLog!: Table<ReadingLogRow, number>;
   textCache!: Table<TextCacheRow, string>;
   reviewLog!: Table<ReviewLogRow, number>;
+  seriesCards!: Table<SeriesCardRow, string>;
+  seriesCache!: Table<SeriesCacheRow, string>;
 
   constructor() {
     super('lesezeit');
@@ -174,6 +195,8 @@ class LesezeitDB extends Dexie {
           .toCollection()
           .modify((s: Settings & { geminiKey?: string }) => void delete s.geminiKey),
       );
+    // Series section (Enes, 2026-12-21): its own cards and cache, separate from the reading texts.
+    this.version(5).stores({ seriesCards: 'id, episodeId, due, updatedAt', seriesCache: 'id' });
   }
 }
 

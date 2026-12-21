@@ -3,7 +3,7 @@
 // most every 10 minutes. The previous backup is kept as progress.prev.json; the last write wins.
 import Dexie from 'dexie';
 import { BACKUP_PATH, BACKUP_PREV_PATH, ProgressBackupSchema, type ProgressBackup } from '../../shared/backup';
-import { db, getPrefs, setPrefs, type CardRow, type Prefs, type ReadingLogRow, type ReviewLogRow, type WordStatusRow } from './db';
+import { db, getPrefs, setPrefs, type CardRow, type Prefs, type ReadingLogRow, type ReviewLogRow, type SeriesCardRow, type WordStatusRow } from './db';
 import { GitHubError, readDataJson, writeDataJson } from './github';
 
 const QUIET_MS = 30_000;
@@ -13,11 +13,12 @@ const MIN_GAP_MS = 10 * 60_000;
 const LOCAL_PREFS = ['id', 'backupAt', 'backupError'] as const;
 
 export async function snapshot(now = new Date()): Promise<ProgressBackup> {
-  const [wordStatus, cards, reviewLog, readingLog, prefs] = await Promise.all([
+  const [wordStatus, cards, reviewLog, readingLog, seriesCards, prefs] = await Promise.all([
     db.wordStatus.toArray(),
     db.cards.toArray(),
     db.reviewLog.toArray(),
     db.readingLog.toArray(),
+    db.seriesCards.toArray(),
     getPrefs(),
   ]);
   const shared = Object.fromEntries(Object.entries(prefs).filter(([k]) => !(LOCAL_PREFS as readonly string[]).includes(k)));
@@ -29,6 +30,7 @@ export async function snapshot(now = new Date()): Promise<ProgressBackup> {
     reviewLog: reviewLog as unknown as ProgressBackup['reviewLog'],
     readingLog: readingLog as unknown as ProgressBackup['readingLog'],
     prefs: shared,
+    seriesCards: seriesCards as unknown as NonNullable<ProgressBackup['seriesCards']>,
   };
 }
 
@@ -86,7 +88,7 @@ export async function startAutoBackup(t: string): Promise<void> {
   token = t;
   if (!hooked) {
     hooked = true;
-    for (const table of [db.wordStatus, db.cards, db.reviewLog, db.readingLog] as const) {
+    for (const table of [db.wordStatus, db.cards, db.reviewLog, db.readingLog, db.seriesCards] as const) {
       table.hook('creating', changed);
       table.hook('updating', changed);
       table.hook('deleting', changed);
@@ -98,6 +100,7 @@ export async function startAutoBackup(t: string): Promise<void> {
     (await db.reviewLog.where('at').above(since).count()) > 0 ||
     (await db.readingLog.where('startedAt').above(since).count()) > 0 ||
     (await db.cards.where('createdAt').above(since).count()) > 0 ||
+    (await db.seriesCards.where('updatedAt').above(since).count()) > 0 ||
     (await db.wordStatus.filter((w) => w.updatedAt > since).count()) > 0;
   if (pending) changed();
 }
@@ -122,12 +125,17 @@ export async function restoreBackup(t: string): Promise<{ cards: number; words: 
   const b = ProgressBackupSchema.parse(raw);
   paused = true; // the restore itself is not a change worth backing up again
   try {
-    await db.transaction('rw', [db.wordStatus, db.cards, db.reviewLog, db.readingLog, db.prefs], async () => {
+    await db.transaction('rw', [db.wordStatus, db.cards, db.reviewLog, db.readingLog, db.seriesCards, db.prefs], async () => {
       await Promise.all([db.wordStatus.clear(), db.cards.clear(), db.reviewLog.clear(), db.readingLog.clear()]);
       await db.wordStatus.bulkPut(b.wordStatus as WordStatusRow[]);
       await db.cards.bulkPut(b.cards as unknown as CardRow[]);
       await db.reviewLog.bulkPut(b.reviewLog as unknown as ReviewLogRow[]);
       await db.readingLog.bulkPut(b.readingLog as unknown as ReadingLogRow[]);
+      // A backup from before the series section has no series list: keep the phone's.
+      if (b.seriesCards) {
+        await db.seriesCards.clear();
+        await db.seriesCards.bulkPut(b.seriesCards as unknown as SeriesCardRow[]);
+      }
       const restored = Object.fromEntries(Object.entries(b.prefs ?? {}).filter(([k]) => !(LOCAL_PREFS as readonly string[]).includes(k)));
       await setPrefs({ ...(restored as Partial<Prefs>), backupAt: b.exportedAt, backupError: undefined });
     });

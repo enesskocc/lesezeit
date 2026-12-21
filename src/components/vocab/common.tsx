@@ -16,7 +16,8 @@ export type OnDone = (answers: Answer[]) => void;
  * so there is no sound toggle: the button is only shown where the device can speak.
  */
 export function speak(de: string): void {
-  if (canSpeak()) speakGerman(de);
+  // Notes in brackets ("die Nebenkosten (Pl.)" in a series list) are not read aloud.
+  if (canSpeak()) speakGerman(de.replace(/\s*\([^)]*\)/g, '') || de);
 }
 
 /** Milliseconds since the exercise appeared. */
