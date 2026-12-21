@@ -44,8 +44,10 @@ const LEVEL_JSON = {
     confidence: { type: 'number', minimum: 0, maximum: 1 },
     reasons_tr: { type: 'string' },
     topic: { type: 'string', enum: Object.keys(TOPICS) },
+    general: { type: 'boolean' },
+    general_reason_tr: { type: 'string' },
   },
-  required: ['level', 'confidence', 'reasons_tr', 'topic'],
+  required: ['level', 'confidence', 'reasons_tr', 'topic', 'general', 'general_reason_tr'],
   additionalProperties: false,
 };
 
@@ -62,6 +64,10 @@ export async function levelText(text: TextFile, d: EnrichDeps): Promise<void> {
   text.levelAi = r;
   text.level = r.level;
   if (r.topic) text.topic = r.topic;
+  // Specialist topics (industry, IT security, engines, budget details …) are never picked: their
+  // key words are of no use to the learner (Enes, 2026-12-21). No AI answer = not decided.
+  if (r.general === undefined) delete text.specialist;
+  else text.specialist = !r.general;
   // Spec: AI and heuristics two or more levels apart → keep the AI level but flag the text.
   if (Math.abs(levelIndex(r.level) - levelIndex(text.levelHeuristic)) >= 2) text.flagged = true;
   else delete text.flagged;

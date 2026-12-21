@@ -59,7 +59,8 @@ export const PipelineConfigSchema = z.object({
   claudeModel: z.string().default('opus'),
   /** Hard cap on claude -p calls per run (budget; the rest waits in state/pending.json). */
   maxClaudeCalls: z.number().int().nonnegative().default(24),
-  /** At most this many pool texts are leveled per run while searching for the target level. */
+  /** At most this many pool texts are leveled per run while searching for the target level
+   *  (each level call also decides whether the topic is general or specialist). */
   levelCallsPerRun: z.number().int().nonnegative().default(4),
   /** Pool texts older than this are no longer picked. */
   poolDays: z.number().int().positive().default(7),
@@ -140,6 +141,9 @@ export const LevelAiSchema = z.object({
   confidence: z.number().min(0).max(1),
   reasons_tr: z.string(),
   topic: TopicSchema.optional(),
+  /** Would a non-expert adult use the text's key words in conversation? (Enes, 2026-12-21) */
+  general: z.boolean().optional(),
+  general_reason_tr: z.string().optional(),
 });
 
 export const TextFileSchema = z.object({
@@ -166,6 +170,9 @@ export const TextFileSchema = z.object({
   annotatedAt: z.string().optional(),
   target: LevelSchema.optional(), // level this text was picked for (B2/C1 rotation)
   parked: z.boolean().optional(), // failed twice: kept out of the daily pick
+  /** Set by the AI level call: true = specialist topic (never picked), false = general interest.
+   *  Missing = not checked yet (leveled before 2026-12-21, or the AI answer failed). */
+  specialist: z.boolean().optional(),
 
   mwes: z.array(MweSchema).optional(),
   questions: z.array(QuestionSchema).optional(),
@@ -202,6 +209,7 @@ export const IndexEntrySchema = TextFileSchema.pick({
   target: true,
   parked: true,
   topic: true,
+  specialist: true,
 }).extend({ path: z.string() });
 export type IndexEntry = z.infer<typeof IndexEntrySchema>;
 

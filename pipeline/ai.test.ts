@@ -190,6 +190,37 @@ test('daily pick: levels pool texts until one matches the target (B2, then C1 ne
   assert.deepEqual(r2.leveled, []);
 });
 
+test('specialist topics are never picked; texts leveled before the topic check are checked again', async () => {
+  const fach = makeText('Einspritzung im Motor [Fach] (B2)', ['Das Haus ist alt.'], 'B2');
+  const old = makeText('Wahl in Berlin (B2)', ['Das Haus ist neu.'], 'B2');
+  old.level = 'B2'; // leveled before 2026-12-21: no topic decision yet
+  old.levelAi = { level: 'B2', confidence: 0.8, reasons_tr: 'Eski.' };
+  const { repo, index } = setup([fach, old]);
+
+  const r = await aiPhase({ repo, index, config: config(), claude: claude(), dict, today: '2026-10-21' });
+  assert.deepEqual(r.annotated, [old.id], 'the general text is picked, the specialist one is not');
+  assert.ok(r.leveled.includes(`${old.id}:B2`), 'the old text was leveled again for the topic check');
+  const after = repo.index();
+  assert.equal(after.texts.find((t) => t.id === fach.id)?.specialist, true);
+  assert.equal(after.texts.find((t) => t.id === old.id)?.specialist, false);
+  assert.equal(repo.loadText(after.texts.find((t) => t.id === fach.id)!.path).levelAi?.general_reason_tr, 'Test.');
+
+  // Next run: only the specialist text is left → no text, and it is not leveled again.
+  const r2 = await aiPhase({ repo, index: after, config: config(), claude: claude(), dict, today: '2026-10-22' });
+  assert.deepEqual(r2.annotated, [], 'Enes, 2026-12-21: no text rather than a specialist one');
+  assert.deepEqual(r2.leveled, []);
+});
+
+test('only specialist candidates: nothing is annotated, even with leveling budget left', async () => {
+  const a = makeText('Sicherheitslücke in PHP [Fach] (B2)', ['Das Haus ist alt.'], 'B2');
+  const b = makeText('Neue Turbine [Fach] (C1)', ['Das Haus ist neu.'], 'C1');
+  const { repo, index } = setup([a, b]);
+  const r = await aiPhase({ repo, index, config: config(), claude: claude(), dict, today: '2026-10-21' });
+  assert.deepEqual(r.annotated, []);
+  assert.equal(r.leveled.length, 2);
+  assert.ok(repo.index().texts.every((t) => !t.annotated && t.specialist === true));
+});
+
 test('a slow call times out as a normal (retried) failure, not as "claude could not be started"', async () => {
   const t = makeText('Langsam', ['Das Haus ist alt.']);
   await withEnv({ FAKE_CLAUDE_SLEEP_MS: '3000' }, async () => {

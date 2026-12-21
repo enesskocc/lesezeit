@@ -61,10 +61,13 @@ export function orderPool(
   );
 }
 
-/** Unannotated, not parked news texts from the last `poolDays` days, newest first. */
+/** Unannotated, not parked news texts from the last `poolDays` days that are not known to be
+ *  specialist topics, newest first. */
 export function poolOf(index: TextIndex, today: string, poolDays: number, exclude: Set<string>): IndexEntry[] {
   const cutoff = new Date(new Date(`${today}T00:00:00Z`).getTime() - poolDays * 86_400_000).toISOString().slice(0, 10);
-  return index.texts.filter((t) => !t.annotated && !t.parked && t.kind === 'news' && t.date >= cutoff && !exclude.has(t.id));
+  return index.texts.filter(
+    (t) => !t.annotated && !t.parked && !t.specialist && t.kind === 'news' && t.date >= cutoff && !exclude.has(t.id),
+  );
 }
 
 export async function aiPhase(d: AiPhaseDeps): Promise<AiPhaseResult> {
@@ -150,11 +153,14 @@ export async function aiPhase(d: AiPhaseDeps): Promise<AiPhaseResult> {
         console.log(`  known words ${known.size}; coverage ${ordered.map((e) => `${e.id} ${e.level ?? e.levelHeuristic} ${pct(e)}`).join(', ')}`);
       }
 
-      let chosen = ordered.find((e) => e.level === target);
+      // Only texts whose topic the AI has judged general can be picked (Enes, 2026-12-21: no
+      // specialist topics). Texts leveled before that check existed are leveled again.
+      const checked = (e: IndexEntry) => e.level !== undefined && e.specialist === false;
+      let chosen = ordered.find((e) => checked(e) && e.level === target);
       let leveledNow = 0;
       for (const e of ordered) {
         if (chosen || leveledNow >= config.levelCallsPerRun) break;
-        if (e.level) continue; // already rated by AI and not the target
+        if (checked(e)) continue; // already rated by AI and not the target
         const text = repo.loadText(e.path);
         text.version = 2;
         text.ai ??= { model: config.claudeModel, calls: 0 };
@@ -164,17 +170,22 @@ export async function aiPhase(d: AiPhaseDeps): Promise<AiPhaseResult> {
         deps(e.path).save(text);
         leveledNow++;
         result.leveled.push(`${e.id}:${text.level}`);
-        console.log(`  leveled ${e.id}: heuristic ${e.levelHeuristic} → AI ${text.level}`);
-        if (text.level === target) chosen = index.texts.find((t) => t.id === e.id);
+        const topic = text.specialist === undefined ? 'topic not judged' : text.specialist ? 'SPECIALIST, skipped' : 'general topic';
+        console.log(`  leveled ${e.id}: heuristic ${e.levelHeuristic} → AI ${text.level}; ${topic} — ${text.levelAi?.general_reason_tr ?? ''}`);
+        if (text.level === target && text.specialist === false) chosen = index.texts.find((t) => t.id === e.id);
       }
-      // No exact match within the leveling budget: the closest AI-rated (else heuristic) text.
+      // No exact match within the leveling budget: the closest text among those judged general.
       chosen ??= orderPool(
-        pool.map((e) => index.texts.find((t) => t.id === e.id)!),
+        pool.map((e) => index.texts.find((t) => t.id === e.id)!).filter(checked),
         target,
         coverage,
         config.coverageBand,
-      ).sort((a, b) => Number(!!b.level) - Number(!!a.level))[0]; // stable: keeps level/coverage order
-      if (!chosen) break;
+      )[0];
+      // Every candidate a specialist topic (or not judged): no text this run (Enes, 2026-12-21).
+      if (!chosen) {
+        console.log('  no general-interest text in the pool — no new text this run');
+        break;
+      }
       await finish(chosen.path, target, 0);
     }
   } catch (e) {
