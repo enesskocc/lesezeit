@@ -5,6 +5,26 @@ import { loadClips, loadClipVideo } from '../lib/series';
 import { EpisodeHeading, RudeBadge, useEpisode } from './SeriesEpisode';
 
 const SWIPE_PX = 60;
+const LONG_LINE = 110; // characters; longer German lines get a smaller font to fit the screen
+
+// The scene to go on with next time, per episode. By id, so it survives a longer scene list.
+const placeKey = (episodeId: string) => `lesezeit:clip:${episodeId}`;
+function savedPlace(episodeId: string, clips: SeriesClip[]): number {
+  try {
+    const id = localStorage.getItem(placeKey(episodeId));
+    return Math.max(0, clips.findIndex((c) => c.id === id));
+  } catch {
+    return 0;
+  }
+}
+function savePlace(episodeId: string, clipId: string | undefined) {
+  try {
+    if (clipId) localStorage.setItem(placeKey(episodeId), clipId);
+    else localStorage.removeItem(placeKey(episodeId)); // finished: next time from the start
+  } catch {
+    // no storage: the feed simply starts at the first scene
+  }
+}
 
 function Marked({ clip }: { clip: SeriesClip }) {
   const at = clip.de.indexOf(clip.mark);
@@ -20,12 +40,12 @@ function Marked({ clip }: { clip: SeriesClip }) {
 /**
  * Scenes of one episode as a full-screen feed (Enes, 2026-12-27): the scene plays without subtitles,
  * then two Turkish choices, then the German line with the item marked. Swipe up / down to move.
- * Watching only: answers are not saved and never change a practice schedule.
+ * Watching only: answers are not saved and never change a practice schedule; just the place is kept.
  */
 function Feed({ token, ep, entry, clips }: { token: string; ep: EpisodeFile; entry: EpisodeEntry; clips: ClipsFile }) {
   const back = `/dizi/${ep.id}`;
   const total = clips.clips.length;
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(() => savedPlace(ep.id, clips.clips));
   const clip = clips.clips[index]; // undefined = the end screen
   const [answers, setAnswers] = useState<Record<string, boolean>>({}); // clip id → right?
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set()); // played to the end once
@@ -36,6 +56,8 @@ function Feed({ token, ep, entry, clips }: { token: string; ep: EpisodeFile; ent
   // One element for all scenes: iOS lets it play with sound again once the user has tapped it.
   const video = useRef<HTMLVideoElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => savePlace(ep.id, clip?.id), [ep.id, clip?.id]);
 
   const play = () => {
     const v = video.current;
@@ -92,6 +114,12 @@ function Feed({ token, ep, entry, clips }: { token: string; ep: EpisodeFile; ent
     // `round`: a new order when the scenes start over
   }, [clip, round]);
 
+  const restart = () => {
+    setAnswers({});
+    setSeen(new Set());
+    setRound((n) => n + 1);
+    setIndex(0);
+  };
   const go = (step: 1 | -1) => setIndex((i) => Math.min(total, Math.max(0, i + step)));
   const onTouchEnd = (e: TouchEvent) => {
     const from = touch.current;
@@ -124,6 +152,11 @@ function Feed({ token, ep, entry, clips }: { token: string; ep: EpisodeFile; ent
             ✕
           </Link>
           <span className="flex-1 text-sm text-white/70">Bölüm {ep.episode} · Videolar</span>
+          {clip && index > 0 && (
+            <button onClick={restart} className="min-h-11 px-2 text-sm text-white/70 underline underline-offset-4">
+              Başa dön
+            </button>
+          )}
           {clip && (
             <span className="text-sm text-white/70 tabular-nums" data-testid="clip-position">
               {index + 1}/{total}
@@ -182,14 +215,17 @@ function Feed({ token, ep, entry, clips }: { token: string; ep: EpisodeFile; ent
                         className={`${button} w-full text-left ${look}`}
                         onClick={() => setAnswers((a) => ({ ...a, [clip.id]: c.right }))}
                       >
-                        {answered !== undefined && (c.right ? '✓ ' : '✗ ')}
-                        {c.text}
+                        {/* The page cannot scroll (swipe = next scene): once answered, the wrong text gets one line. */}
+                        <span className={answered !== undefined && !c.right ? 'line-clamp-1' : ''}>
+                          {answered !== undefined && (c.right ? '✓ ' : '✗ ')}
+                          {c.text}
+                        </span>
                       </button>
                     );
                   })}
                   {answered !== undefined && (
                     <div role="status" className="mt-1">
-                      <p className="font-read text-[20px] leading-snug" lang="de">
+                      <p className={`font-read leading-snug ${clip.de.length > LONG_LINE ? 'text-[17px]' : 'text-[20px]'}`} lang="de">
                         <Marked clip={clip} />
                       </p>
                       {item && (
@@ -216,16 +252,11 @@ function Feed({ token, ep, entry, clips }: { token: string; ep: EpisodeFile; ent
           <div className="flex flex-1 flex-col justify-center gap-3 px-4 pb-10 text-center" data-testid="clips-summary">
             <h1 className="font-read text-[26px] font-semibold">Sahneler bitti</h1>
             <p className="mb-3 text-white/80 tabular-nums">
-              {total} sahne · {right} doğru · {Object.keys(answers).length - right} yanlış
+              {total} sahne · bu sefer {right} doğru · {Object.keys(answers).length - right} yanlış
             </p>
             <button
               className={`${button} border-white bg-white font-semibold text-black`}
-              onClick={() => {
-                setAnswers({});
-                setSeen(new Set());
-                setRound((n) => n + 1);
-                setIndex(0);
-              }}
+              onClick={restart}
             >
               Baştan izle
             </button>

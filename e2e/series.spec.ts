@@ -332,7 +332,7 @@ test('ACCEPTANCE: Videolar → listen, choose, see the line; swipe; nothing is w
   await page.getByRole('button', { name: /Sonraki/ }).click();
   await expect(position(page)).toHaveText('3/3');
   await page.getByRole('button', { name: /Geç/ }).click(); // skipped, not answered
-  await expect(page.getByTestId('clips-summary')).toContainText('3 sahne · 1 doğru · 1 yanlış');
+  await expect(page.getByTestId('clips-summary')).toContainText('3 sahne · bu sefer 1 doğru · 1 yanlış');
 
   // From the start again: asked anew, and every scene was downloaded only once.
   await page.getByRole('button', { name: 'Baştan izle' }).click();
@@ -344,6 +344,30 @@ test('ACCEPTANCE: Videolar → listen, choose, see the line; swipe; nothing is w
   await expect(page.getByRole('heading', { name: 'Testfolge' })).toBeVisible();
   const stored = await readDb(page);
   expect([stored.seriesCards, stored.cards, stored.reviewLog]).toEqual([[], [], []]);
+});
+
+test('Videolar goes on where it stopped; "Başa dön" and a finished feed start over', async ({ page }) => {
+  await mockClips(page);
+  await saveToken(page);
+  await page.goto(`./#/dizi/${EP_ID}/videolar`);
+  await expect(position(page)).toHaveText('1/3');
+  await expect(page.getByRole('button', { name: 'Başa dön' })).toHaveCount(0);
+  await page.getByRole('button', { name: /Geç/ }).click();
+  await expect(position(page)).toHaveText('2/3');
+
+  await page.getByRole('link', { name: 'Kapat' }).click();
+  await page.getByRole('link', { name: /Videolar/ }).click();
+  await expect(position(page)).toHaveText('2/3');
+  await page.reload();
+  await expect(position(page)).toHaveText('2/3');
+
+  await page.getByRole('button', { name: 'Başa dön' }).click();
+  await expect(position(page)).toHaveText('1/3');
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: /Geç/ }).click();
+  await expect(page.getByTestId('clips-summary')).toBeVisible();
+  await page.getByRole('link', { name: 'Bölüme dön' }).click();
+  await page.getByRole('link', { name: /Videolar/ }).click();
+  await expect(position(page)).toHaveText('1/3');
 });
 
 test('a scene that cannot be downloaded says so and can be retried; downloaded scenes play offline', async ({ page }) => {
@@ -361,6 +385,9 @@ test('a scene that cannot be downloaded says so and can be retried; downloaded s
 
   await page.route(`${API}/**`, (route) => route.abort());
   await page.reload();
+  await expect(position(page)).toHaveText('2/3');
+  await expect(page.getByTestId('clip-choice')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Başa dön' }).click();
   await expect(position(page)).toHaveText('1/3');
   await expect(page.getByTestId('clip-choice')).toHaveCount(2);
 });
