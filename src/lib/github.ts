@@ -39,8 +39,8 @@ async function send(token: string, path: string, accept: string, init: RequestIn
   }
 }
 
-async function request(token: string, path: string, accept: string): Promise<Response> {
-  const res = await send(token, path, accept);
+async function request(token: string, path: string, accept: string, timeoutMs?: number): Promise<Response> {
+  const res = await send(token, path, accept, {}, timeoutMs);
   if (!res.ok) throw new GitHubError(res.status, explain(res));
   return res;
 }
@@ -104,6 +104,16 @@ export async function writeDataJson(token: string, filePath: string, data: unkno
     if (res.ok) return;
     if (res.status === 409 && attempt < 2) continue;
     throw new GitHubError(res.status, explain(res));
+  }
+}
+
+/** Reads a binary file (a scene of a series episode) from lesezeit-data. */
+export async function readDataBytes(token: string, filePath: string): Promise<ArrayBuffer> {
+  const res = await request(token, contentsPath(filePath), 'application/vnd.github.raw+json', 45_000);
+  try {
+    return await res.arrayBuffer();
+  } catch {
+    throw new GitHubError(0, 'İndirme yarıda kaldı. İnternet bağlantını kontrol et.');
   }
 }
 

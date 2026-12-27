@@ -109,9 +109,17 @@ export interface SeriesCardRow {
 
 /** A downloaded series episode list or episode, for offline use. */
 export interface SeriesCacheRow {
-  id: string; // "index" for the episode list, otherwise the episode id
+  id: string; // "index" for the episode list, "<episodeId>/clips" for a scene list, otherwise the episode id
   updated: string;
-  data: unknown; // SeriesIndex or EpisodeFile, checked again when read
+  data: unknown; // SeriesIndex, ClipsFile or EpisodeFile, checked again when read
+}
+
+/** A downloaded scene (MP4) of a series episode, so it plays again at once and offline. */
+export interface SeriesClipRow {
+  id: string; // "<episodeId>/<clipId>"
+  episodeId: string;
+  updated: string; // of the scene list; a newer list downloads the scene again
+  data: ArrayBuffer; // bytes, not a Blob: the safer choice for Safari's IndexedDB
 }
 
 /** Downloaded texts for offline reading (spec: textCache). */
@@ -133,6 +141,7 @@ class LesezeitDB extends Dexie {
   reviewLog!: Table<ReviewLogRow, number>;
   seriesCards!: Table<SeriesCardRow, string>;
   seriesCache!: Table<SeriesCacheRow, string>;
+  seriesClips!: Table<SeriesClipRow, string>;
 
   constructor() {
     super('lesezeit');
@@ -197,6 +206,8 @@ class LesezeitDB extends Dexie {
       );
     // Series section (Enes, 2026-12-21): its own cards and cache, separate from the reading texts.
     this.version(5).stores({ seriesCards: 'id, episodeId, due, updatedAt', seriesCache: 'id' });
+    // Scenes of an episode (Enes, 2026-12-27).
+    this.version(6).stores({ seriesClips: 'id, episodeId' });
   }
 }
 

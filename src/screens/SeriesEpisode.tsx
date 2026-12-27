@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { isPracticeGroup, PRACTICE_GROUPS, type EpisodeFile, type PracticeGroup, type SeriesItem, type SeriesSection } from '../../shared/series';
+import { isPracticeGroup, PRACTICE_GROUPS, type EpisodeEntry, type EpisodeFile, type PracticeGroup, type SeriesItem, type SeriesSection } from '../../shared/series';
 import { SpeakButton } from '../components/vocab/common';
 import { fold, MATCH_MIN } from '../lib/exercises';
 import { episodeCards, findEpisode, loadEpisode, loadSeriesIndex, SERIES_MAX_REVIEWS, SERIES_NEW_PER_SESSION } from '../lib/series';
@@ -10,7 +10,7 @@ import { formatInterval } from '../lib/srs';
 
 export type EpisodeState =
   | { kind: 'loading' }
-  | { kind: 'ok'; ep: EpisodeFile; seriesTitle: string }
+  | { kind: 'ok'; ep: EpisodeFile; entry: EpisodeEntry; seriesTitle: string }
   | { kind: 'error'; message: string };
 
 /** The episode of the `:id` route, from the phone's copy when it is up to date. */
@@ -25,7 +25,7 @@ export function useEpisode(token: string): EpisodeState {
       const found = findEpisode(index, id);
       if (!found) throw new Error('Bu bölüm bulunamadı.');
       const ep = await loadEpisode(token, found.entry);
-      if (!cancelled) setState({ kind: 'ok', ep, seriesTitle: found.seriesTitle });
+      if (!cancelled) setState({ kind: 'ok', ep, entry: found.entry, seriesTitle: found.seriesTitle });
     })().catch((e: unknown) => !cancelled && setState({ kind: 'error', message: e instanceof Error ? e.message : String(e) }));
     return () => {
       cancelled = true;
@@ -43,7 +43,7 @@ export function EpisodeHeading({ seriesTitle, ep }: { seriesTitle: string; ep: E
   );
 }
 
-function RudeBadge({ item }: { item: SeriesItem }) {
+export function RudeBadge({ item }: { item: SeriesItem }) {
   if (!item.rude && !item.avoid) return null;
   return (
     <span className="ml-1.5 inline-flex gap-1 align-middle">
@@ -136,6 +136,12 @@ export function SeriesEpisode({ token }: { token: string }) {
       <h1 className="mb-3 font-read text-[26px] font-semibold" lang="de">
         {episode.title}
       </h1>
+
+      {state.entry.clips && (
+        <Link to={`/dizi/${episode.id}/videolar`} className="btn-primary mb-3 block text-center">
+          ▶ Videolar · {state.entry.clips.count} sahne
+        </Link>
+      )}
 
       <div className="card">
         <div className="label mb-2">Alıştırma</div>

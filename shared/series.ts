@@ -40,6 +40,8 @@ export type EpisodeFile = z.infer<typeof EpisodeFileSchema>;
 const EpisodeEntrySchema = EpisodeFileSchema.pick({ id: true, season: true, episode: true, title: true, updated: true }).extend({
   path: z.string().regex(/^series\/[a-z0-9/-]+\.json$/),
   items: z.number().int(),
+  // Short scenes of the episode (2026-12-27); episodes without them have no "Videolar" button.
+  clips: z.object({ path: z.string().regex(/^series\/[a-z0-9/-]+\.clips\.json$/), updated: z.string(), count: z.number().int() }).optional(),
 });
 export type EpisodeEntry = z.infer<typeof EpisodeEntrySchema>;
 
@@ -48,6 +50,27 @@ export const SeriesIndexSchema = z.object({
   series: z.array(z.object({ id: z.string(), title: z.string(), episodes: z.array(EpisodeEntrySchema) })),
 });
 export type SeriesIndex = z.infer<typeof SeriesIndexSchema>;
+
+/** One scene of 2–8 seconds in which an item of the episode is said, with a two-choice question. */
+const SeriesClipSchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9-]+$/), // also the file name: <episode folder>/<id>.mp4
+    item: z.string(), // SeriesItem id
+    start: z.number(), // seconds in the episode (used by scripts/series/clips.ts)
+    end: z.number(),
+    de: z.string().min(1), // what is said
+    mark: z.string().min(1), // the part of `de` to highlight
+    tr: z.string().min(1),
+    wrong: z.string().min(1), // the wrong Turkish choice
+  })
+  .refine((c) => c.end > c.start && c.de.includes(c.mark) && c.tr !== c.wrong, 'invalid clip');
+export type SeriesClip = z.infer<typeof SeriesClipSchema>;
+
+export const ClipsFileSchema = z.object({ version: z.literal(1), episodeId: z.string(), updated: z.string(), clips: z.array(SeriesClipSchema) });
+export type ClipsFile = z.infer<typeof ClipsFileSchema>;
+
+/** "series/x/s01e01.clips.json" + "abc" → "series/x/s01e01/abc.mp4". */
+export const clipVideoPath = (clipsPath: string, clipId: string) => `${clipsPath.replace(/\.clips\.json$/, '')}/${clipId}.mp4`;
 
 /** Practice groups (Enes picks one before a practice): which sections each takes. */
 export const PRACTICE_GROUPS = {

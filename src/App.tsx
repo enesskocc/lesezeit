@@ -11,6 +11,7 @@ import { Home } from './screens/Home';
 import { Licenses } from './screens/Licenses';
 import { Reader } from './screens/Reader';
 import { Series } from './screens/Series';
+import { SeriesClips } from './screens/SeriesClips';
 import { SeriesEpisode } from './screens/SeriesEpisode';
 import { SeriesPractice } from './screens/SeriesPractice';
 import { Session } from './screens/Session';
@@ -73,6 +74,7 @@ export default function App() {
           <Route path="/sozluk" element={<Dictionary />} />
           <Route path="/dizi" element={token ? <Series token={token} /> : needToken} />
           <Route path="/dizi/:id" element={token ? <SeriesEpisode token={token} /> : needToken} />
+          <Route path="/dizi/:id/videolar" element={token ? <SeriesClips token={token} /> : needToken} />
           <Route path="/dizi/:id/alistirma" element={token ? <SeriesPractice token={token} /> : needToken} />
           <Route path="/lisanslar" element={<Licenses />} />
           <Route path="*" element={<Navigate to="/" replace />} />

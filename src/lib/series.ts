@@ -2,18 +2,21 @@
 // cards. Deliberately apart from texts.ts / review.ts: series items never become Kelimeler cards,
 // never enter the reading stats, and the pipeline never sees them.
 import {
+  ClipsFileSchema,
+  clipVideoPath,
   EpisodeFileSchema,
   practiceItems,
   SERIES_INDEX_PATH,
   SeriesIndexSchema,
   seriesCardId,
+  type ClipsFile,
   type EpisodeEntry,
   type EpisodeFile,
   type PracticeGroup,
   type SeriesIndex,
 } from '../../shared/series';
 import { db, type SeriesCardRow } from './db';
-import { GitHubError, readDataJson } from './github';
+import { GitHubError, readDataBytes, readDataJson } from './github';
 import type { SessionCard } from './session';
 import { newFsrs, schedule, type Grade4 } from './srs';
 
@@ -63,6 +66,41 @@ export async function loadEpisode(token: string, entry: EpisodeEntry): Promise<E
   } catch (e) {
     if (isNotFound(e)) throw new Error('Bu bölüm silinmiş; artık açılamıyor.');
     if (cached?.success) return cached.data; // an older copy beats nothing when offline
+    throw e;
+  }
+}
+
+/** The scene list of an episode: the phone's copy while it is up to date, otherwise downloaded again. */
+export async function loadClips(token: string, entry: EpisodeEntry): Promise<ClipsFile> {
+  if (!entry.clips) throw new Error('Bu bölümde henüz video yok.');
+  const id = `${entry.id}/clips`;
+  const row = await db.seriesCache.get(id);
+  const cached = row ? ClipsFileSchema.safeParse(row.data) : undefined;
+  if (cached?.success && row!.updated === entry.clips.updated) return cached.data;
+  try {
+    const parsed = ClipsFileSchema.safeParse(await readDataJson(token, entry.clips.path));
+    if (!parsed.success) throw new Error('Video listesi beklenen biçimde değil.');
+    await db.seriesCache.put({ id, updated: entry.clips.updated, data: parsed.data });
+    return parsed.data;
+  } catch (e) {
+    if (cached?.success) return cached.data;
+    throw e;
+  }
+}
+
+/** One scene as MP4 bytes, kept on the phone after the first download. */
+export async function loadClipVideo(token: string, entry: EpisodeEntry, clipId: string): Promise<ArrayBuffer> {
+  if (!entry.clips) throw new Error('Bu bölümde henüz video yok.');
+  const id = `${entry.id}/${clipId}`;
+  const row = await db.seriesClips.get(id);
+  if (row?.updated === entry.clips.updated) return row.data;
+  try {
+    const data = await readDataBytes(token, clipVideoPath(entry.clips.path, clipId));
+    // A full phone must not stop the scene from playing.
+    await db.seriesClips.put({ id, episodeId: entry.id, updated: entry.clips.updated, data }).catch((e: unknown) => console.warn('scene not cached', e));
+    return data;
+  } catch (e) {
+    if (row) return row.data;
     throw e;
   }
 }

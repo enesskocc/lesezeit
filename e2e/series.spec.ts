@@ -237,3 +237,141 @@ test('an episode opened once also opens without internet', async ({ page }) => {
   await expect(page.getByText('İnternet yok: telefondaki liste gösteriliyor.')).toBeVisible();
   await expect(page.getByRole('link', { name: /Bölüm 1/ })).toBeVisible();
 });
+
+// ---- Videolar (Enes, 2026-12-27): scenes of the episode, watching only ----
+
+const CLIPS = [
+  { id: 'eins', item: 'na-klar', start: 1, end: 3, de: 'Na klar! Komm rein.', mark: 'Na klar!', tr: 'Tabii ki! İçeri gel.', wrong: 'Hava açık! Dışarı çık.' },
+  { id: 'zwei', item: 'quatsch', start: 5, end: 7, de: 'So ein Quatsch.', mark: 'Quatsch', tr: 'Ne saçmalık.', wrong: 'Ne güzel bir gün.' },
+  { id: 'drei', item: 'mal-sehen', start: 9, end: 11, de: 'Mal sehen.', mark: 'Mal sehen', tr: 'Bakalım.', wrong: 'Bir kez gördüm.' },
+];
+
+/**
+ * The episode with three scenes. WebKit on Windows cannot decode MP4, so the player is a stub: the
+ * first `blocked` play() calls are refused like iOS refuses sound before a tap, later ones "end" at once.
+ */
+async function mockClips(page: Page, blocked = 0) {
+  const loaded: string[] = [];
+  const entry = { ...index.series[0]!.episodes[0]!, clips: { path: 'series/test/s01e01.clips.json', updated: '2026-12-27', count: CLIPS.length } };
+  await page.route(`${DATA}/series/index.json`, (route) => route.fulfill({ json: { version: 1, series: [{ ...index.series[0]!, episodes: [entry] }] } }));
+  await page.route(`${DATA}/series/test/s01e01.clips.json`, (route) =>
+    route.fulfill({ json: { version: 1, episodeId: EP_ID, updated: '2026-12-27', clips: CLIPS } }),
+  );
+  await page.route(`${DATA}/series/test/s01e01/*.mp4`, (route) => {
+    loaded.push(route.request().url().split('/').pop()!);
+    return route.fulfill({ body: 'synthetic', contentType: 'application/octet-stream' });
+  });
+  await page.addInitScript((refuse) => {
+    let left = refuse;
+    const media = HTMLMediaElement.prototype;
+    Object.defineProperty(media, 'src', { configurable: true, set() {}, get: () => '' });
+    media.load = () => {};
+    media.pause = () => {};
+    media.play = function (this: HTMLMediaElement) {
+      if (left-- > 0) return Promise.reject(new DOMException('tap first', 'NotAllowedError'));
+      setTimeout(() => this.dispatchEvent(new Event('ended')), 30);
+      return Promise.resolve();
+    };
+  }, blocked);
+  return loaded;
+}
+
+const position = (page: Page) => page.getByTestId('clip-position');
+const choice = (page: Page, text: string) => page.getByTestId('clip-choice').filter({ hasText: text });
+
+async function swipe(page: Page, fromY: number, toY: number) {
+  const feed = page.getByTestId('series-clips');
+  await feed.dispatchEvent('touchstart', { touches: [{ identifier: 1, clientX: 200, clientY: fromY }] });
+  await feed.dispatchEvent('touchend', { touches: [], changedTouches: [{ identifier: 1, clientX: 200, clientY: toY }] });
+}
+
+test('ACCEPTANCE: Videolar → listen, choose, see the line; swipe; nothing is written to any practice', async ({ page }) => {
+  const loaded = await mockClips(page, 1);
+  await saveToken(page);
+  await page.goto(`./#/dizi/${EP_ID}`);
+  await page.getByRole('link', { name: '▶ Videolar · 3 sahne' }).click();
+
+  // iOS: the first scene waits for a tap; no choices and no German line before it has been heard.
+  await expect(position(page)).toHaveText('1/3');
+  await expect(page.getByTestId('clip-choice')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sahneyi oynat' }).click();
+  await expect(page.getByTestId('clip-choice')).toHaveCount(2);
+  await expect(page.getByText('Komm rein.')).toHaveCount(0);
+
+  // Right: the wrong text goes away, the line shows with the item marked.
+  await choice(page, 'Tabii ki! İçeri gel.').click();
+  await expect(page.getByTestId('clip-choice')).toHaveCount(1);
+  await expect(page.locator('mark')).toHaveText('Na klar!');
+  await expect(page.getByRole('status')).toContainText('Na klar! Komm rein.');
+  await expect(page.getByRole('status')).toContainText('Tabii ki!');
+
+  // Replay twice: the answer stays.
+  await page.getByRole('button', { name: /Tekrar izle/ }).click();
+  await page.getByRole('button', { name: /Tekrar izle/ }).click();
+  await expect(page.locator('mark')).toHaveText('Na klar!');
+
+  // Swipe up, a small move (no swipe), back down, up again: the first answer is still there.
+  await swipe(page, 600, 300);
+  await expect(position(page)).toHaveText('2/3');
+  await swipe(page, 600, 570);
+  await expect(position(page)).toHaveText('2/3');
+  await swipe(page, 300, 600);
+  await expect(position(page)).toHaveText('1/3');
+  await expect(page.locator('mark')).toHaveText('Na klar!');
+  await swipe(page, 300, 600); // already the first scene
+  await expect(position(page)).toHaveText('1/3');
+  await swipe(page, 600, 300);
+
+  // Wrong: both choices stay, marked.
+  await choice(page, 'Ne güzel bir gün.').click();
+  await expect(page.getByTestId('clip-choice')).toHaveCount(2);
+  await expect(choice(page, 'Ne saçmalık.')).toContainText('✓');
+  await expect(choice(page, 'Ne güzel bir gün.')).toContainText('✗');
+  await expect(page.getByRole('status')).toContainText('kaba');
+
+  await page.getByRole('button', { name: /Sonraki/ }).click();
+  await expect(position(page)).toHaveText('3/3');
+  await page.getByRole('button', { name: /Geç/ }).click(); // skipped, not answered
+  await expect(page.getByTestId('clips-summary')).toContainText('3 sahne · 1 doğru · 1 yanlış');
+
+  // From the start again: asked anew, and every scene was downloaded only once.
+  await page.getByRole('button', { name: 'Baştan izle' }).click();
+  await expect(position(page)).toHaveText('1/3');
+  await expect(page.getByTestId('clip-choice')).toHaveCount(2);
+  expect(loaded.sort()).toEqual(['drei.mp4', 'eins.mp4', 'zwei.mp4']);
+
+  await page.getByRole('link', { name: 'Kapat' }).click();
+  await expect(page.getByRole('heading', { name: 'Testfolge' })).toBeVisible();
+  const stored = await readDb(page);
+  expect([stored.seriesCards, stored.cards, stored.reviewLog]).toEqual([[], [], []]);
+});
+
+test('a scene that cannot be downloaded says so and can be retried; downloaded scenes play offline', async ({ page }) => {
+  await mockClips(page);
+  await saveToken(page);
+  await page.route(`${DATA}/series/test/s01e01/eins.mp4`, (route) => route.abort());
+  await page.goto(`./#/dizi/${EP_ID}/videolar`);
+  await expect(page.getByRole('alert')).toContainText('GitHub’a bağlanılamadı');
+  await page.unroute(`${DATA}/series/test/s01e01/eins.mp4`);
+  await page.getByRole('button', { name: 'Tekrar dene' }).click();
+  await expect(page.getByTestId('clip-choice')).toHaveCount(2);
+  await page.getByRole('button', { name: /Geç/ }).click();
+  await expect(position(page)).toHaveText('2/3');
+  await expect(page.getByTestId('clip-choice')).toHaveCount(2);
+
+  await page.route(`${API}/**`, (route) => route.abort());
+  await page.reload();
+  await expect(position(page)).toHaveText('1/3');
+  await expect(page.getByTestId('clip-choice')).toHaveCount(2);
+});
+
+test('an episode without scenes has no Videolar button; the address says so and leads back', async ({ page }) => {
+  await saveToken(page);
+  await page.goto(`./#/dizi/${EP_ID}`);
+  await expect(page.getByRole('heading', { name: 'Testfolge' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Videolar/ })).toHaveCount(0);
+  await page.goto(`./#/dizi/${EP_ID}/videolar`);
+  await expect(page.getByRole('alert')).toHaveText('Bu bölümde henüz video yok.');
+  await page.getByRole('link', { name: /Bölüm 1/ }).click();
+  await expect(page.getByRole('heading', { name: 'Testfolge' })).toBeVisible();
+});
